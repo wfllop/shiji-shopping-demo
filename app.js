@@ -123,7 +123,10 @@
   }
 
   function playSound(kind) {
-    if (!state.soundEnabled) return;
+    if (!state.soundEnabled) {
+      if (kind === "preview") showToast("网页音效已关闭，请先点开喇叭。");
+      return;
+    }
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) {
       state.soundEnabled = false;
@@ -136,40 +139,57 @@
     }
 
     const patterns = {
-      add: [{ frequency: 590, delay: 0 }, { frequency: 790, delay: .055 }],
-      favorite: [{ frequency: 520, delay: 0 }, { frequency: 690, delay: .05 }],
-      tap: [{ frequency: 430, delay: 0, duration: .045 }],
-      remove: [{ frequency: 330, delay: 0, duration: .075 }],
+      add: [{ frequency: 660, delay: 0 }, { frequency: 880, delay: .055 }],
+      favorite: [{ frequency: 587, delay: 0 }, { frequency: 784, delay: .05 }],
+      tap: [{ frequency: 520, delay: 0, duration: .055, volume: .075 }],
+      remove: [{ frequency: 350, delay: 0, duration: .09, volume: .09 }],
       success: [{ frequency: 523, delay: 0 }, { frequency: 659, delay: .075 }, { frequency: 784, delay: .15 }],
-      enable: [{ frequency: 620, delay: 0, duration: .12 }]
+      enable: [{ frequency: 620, delay: 0, duration: .12 }],
+      preview: [
+        { frequency: 523, delay: 0, duration: .2, volume: .14, type: "sine" },
+        { frequency: 659, delay: .12, duration: .2, volume: .14, type: "sine" },
+        { frequency: 784, delay: .24, duration: .28, volume: .14, type: "sine" }
+      ]
     };
 
     try {
       audioContext ||= new AudioContextClass();
-      if (audioContext.state === "suspended") {
-        audioContext.resume().catch(() => {
+      const scheduleNotes = () => {
+        if (audioContext.state !== "running") {
           if (!audioWarningShown) {
-            showToast("浏览器暂未允许播放音效，请检查音频权限。");
+            showToast("浏览器未启动音频，请再次点“试听”或检查静音设置。");
             audioWarningShown = true;
           }
+          return;
+        }
+        const now = audioContext.currentTime + .015;
+        (patterns[kind] || patterns.tap).forEach(note => {
+          const oscillator = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          const start = now + note.delay;
+          const duration = note.duration || .09;
+          const volume = note.volume || .12;
+          oscillator.type = note.type || "triangle";
+          oscillator.frequency.setValueAtTime(note.frequency, start);
+          oscillator.frequency.exponentialRampToValueAtTime(note.frequency * .92, start + duration);
+          gain.gain.setValueAtTime(.0001, start);
+          gain.gain.exponentialRampToValueAtTime(volume, start + .012);
+          gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
+          oscillator.connect(gain);
+          gain.connect(audioContext.destination);
+          oscillator.start(start);
+          oscillator.stop(start + duration + .01);
         });
-      }
-      const now = audioContext.currentTime;
-      (patterns[kind] || patterns.tap).forEach(note => {
-        const oscillator = audioContext.createOscillator();
-        const gain = audioContext.createGain();
-        const start = now + note.delay;
-        const duration = note.duration || .09;
-        oscillator.type = "sine";
-        oscillator.frequency.setValueAtTime(note.frequency, start);
-        oscillator.frequency.exponentialRampToValueAtTime(note.frequency * .92, start + duration);
-        gain.gain.setValueAtTime(.0001, start);
-        gain.gain.exponentialRampToValueAtTime(.025, start + .012);
-        gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
-        oscillator.connect(gain);
-        gain.connect(audioContext.destination);
-        oscillator.start(start);
-        oscillator.stop(start + duration + .01);
+        if (kind === "preview") showToast("正在试听音效；若听不到，请检查网页静音和设备音量。");
+      };
+
+      if (audioContext.state === "closed") audioContext = new AudioContextClass();
+      if (audioContext.state === "running") scheduleNotes();
+      else audioContext.resume().then(scheduleNotes).catch(() => {
+        if (!audioWarningShown) {
+          showToast("浏览器阻止了音频，请检查网站声音权限或静音设置。");
+          audioWarningShown = true;
+        }
       });
     } catch (error) {
       if (!audioWarningShown) {
@@ -474,6 +494,7 @@
     renderSoundToggle();
     if (state.soundEnabled) playSound("enable");
   });
+  $("#sound-test").addEventListener("click", () => playSound("preview"));
   $("#clear-filters").addEventListener("click", () => {
     state.category = "全部";
     state.query = "";

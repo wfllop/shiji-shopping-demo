@@ -29,6 +29,7 @@
     query: "",
     sort: "featured",
     favoritesOnly: false,
+    soundEnabled: true,
     cart: new Map(),
     favorites: new Set()
   };
@@ -42,10 +43,13 @@
   const toast = $("#toast");
   let toastTimer;
   let lastFocus = null;
+  let audioContext = null;
+  let audioWarningShown = false;
 
   function loadSavedState() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      if (typeof saved.soundEnabled === "boolean") state.soundEnabled = saved.soundEnabled;
       if (Array.isArray(saved.products)) {
         saved.products.forEach((product, index) => {
           if (!isValidSellerProduct(product) || byId.has(product.id)) return;
@@ -96,6 +100,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         version: 1,
+        soundEnabled: state.soundEnabled,
         products: products.filter(product => product.custom).map(({ id, name, category, emoji, description, price, originalPrice }) =>
           ({ id, name, category, emoji, description, price, originalPrice })),
         cart: [...state.cart],
@@ -108,6 +113,70 @@
 
   function money(amount) {
     return currency.format(amount);
+  }
+
+  function renderSoundToggle() {
+    const button = $("#sound-toggle");
+    button.querySelector("span").textContent = state.soundEnabled ? "🔊" : "🔇";
+    button.setAttribute("aria-label", state.soundEnabled ? "关闭界面音效" : "开启界面音效");
+    button.setAttribute("aria-pressed", String(state.soundEnabled));
+  }
+
+  function playSound(kind) {
+    if (!state.soundEnabled) return;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) {
+      state.soundEnabled = false;
+      renderSoundToggle();
+      if (!audioWarningShown) {
+        showToast("当前浏览器不支持网页音效。");
+        audioWarningShown = true;
+      }
+      return;
+    }
+
+    const patterns = {
+      add: [{ frequency: 590, delay: 0 }, { frequency: 790, delay: .055 }],
+      favorite: [{ frequency: 520, delay: 0 }, { frequency: 690, delay: .05 }],
+      tap: [{ frequency: 430, delay: 0, duration: .045 }],
+      remove: [{ frequency: 330, delay: 0, duration: .075 }],
+      success: [{ frequency: 523, delay: 0 }, { frequency: 659, delay: .075 }, { frequency: 784, delay: .15 }],
+      enable: [{ frequency: 620, delay: 0, duration: .12 }]
+    };
+
+    try {
+      audioContext ||= new AudioContextClass();
+      if (audioContext.state === "suspended") {
+        audioContext.resume().catch(() => {
+          if (!audioWarningShown) {
+            showToast("浏览器暂未允许播放音效，请检查音频权限。");
+            audioWarningShown = true;
+          }
+        });
+      }
+      const now = audioContext.currentTime;
+      (patterns[kind] || patterns.tap).forEach(note => {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        const start = now + note.delay;
+        const duration = note.duration || .09;
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(note.frequency, start);
+        oscillator.frequency.exponentialRampToValueAtTime(note.frequency * .92, start + duration);
+        gain.gain.setValueAtTime(.0001, start);
+        gain.gain.exponentialRampToValueAtTime(.025, start + .012);
+        gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        oscillator.start(start);
+        oscillator.stop(start + duration + .01);
+      });
+    } catch (error) {
+      if (!audioWarningShown) {
+        showToast("网页音效暂时无法播放。");
+        audioWarningShown = true;
+      }
+    }
   }
 
   function escapeHTML(value) {
@@ -276,6 +345,7 @@
     renderProducts();
     renderCart();
     renderSellerListings();
+    renderSoundToggle();
   }
 
   function openCart() {
@@ -345,18 +415,21 @@
       const { action, id } = actionButton.dataset;
       if (action === "add") {
         changeQuantity(id, 1);
+        playSound("add");
         showToast(`${byId.get(id).name}已加入购物袋。`);
       } else if (action === "favorite") {
         toggleFavorite(id);
       } else if (action === "increase") {
-        if ((state.cart.get(id) || 0) < 99) changeQuantity(id, 1);
+        if ((state.cart.get(id) || 0) < 99) { changeQuantity(id, 1); playSound("tap"); }
         else showToast("单件商品最多选择 99 件。");
       } else if (action === "decrease") {
         changeQuantity(id, -1);
+        playSound("tap");
       } else if (action === "remove") {
         state.cart.delete(id);
         saveState();
         renderCart();
+        playSound("remove");
         showToast("商品已移出购物袋。");
       } else if (action === "delete-listing") {
         const index = products.findIndex(product => product.id === id && product.custom);
@@ -377,7 +450,7 @@
     }
 
     const categoryButton = event.target.closest("[data-category]");
-    if (categoryButton) setCategory(categoryButton.dataset.category);
+    if (categoryButton) { setCategory(categoryButton.dataset.category); playSound("tap"); }
   });
 
   $("#search-form").addEventListener("submit", event => event.preventDefault());
@@ -392,7 +465,14 @@
   $("#favorites-button").addEventListener("click", () => {
     state.favoritesOnly = !state.favoritesOnly;
     renderProducts();
+    playSound("tap");
     $("#products").scrollIntoView({ behavior: "smooth" });
+  });
+  $("#sound-toggle").addEventListener("click", () => {
+    state.soundEnabled = !state.soundEnabled;
+    saveState();
+    renderSoundToggle();
+    if (state.soundEnabled) playSound("enable");
   });
   $("#clear-filters").addEventListener("click", () => {
     state.category = "全部";
@@ -423,6 +503,7 @@
     renderCart();
     closeCheckout();
     event.currentTarget.reset();
+    playSound("success");
     showToast(`演示订单 ${orderNumber} 已提交；未创建真实订单，也未扣款。`);
   });
 
@@ -467,6 +548,7 @@
     renderAll();
     event.currentTarget.reset();
     $("#seller-form").querySelector("input").focus();
+    playSound("success");
     showToast("演示商品已上架，可以在商品目录中查看。");
   });
 

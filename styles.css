@@ -150,7 +150,7 @@ a { color: inherit; text-decoration: none; }
 .product-add:hover { background: var(--green); color: white; transform: rotate(90deg); }
 .product-info { padding: 12px 2px 0; }
 .product-category { margin: 0 0 5px; color: #9aa198; font-size: 9px; letter-spacing: .08em; }
-.product-title { margin: 0; color: #34493b; font: 500 13px/1.6 var(--serif); }
+.product-title { margin: 0; color: #34493b; font: 600 13px/1.6 var(--serif); }
 .product-description { min-height: 17px; margin: 3px 0 9px; color: #969d94; font-size: 10px; }
 .product-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .product-price { color: #294435; font: 600 14px var(--sans); }
@@ -309,7 +309,7 @@ body.lock-scroll { overflow: hidden; }
   .product-favorite { top: 6px; right: 6px; width: 28px; height: 28px; font-size: 18px; }
   .product-add { right: 8px; bottom: 8px; width: 30px; height: 30px; }
   .product-info { padding-top: 9px; }
-  .product-title { font-size: 11px; }
+  .product-title { font-size: 11px; font-weight: 600; }
   .product-description { font-size: 9px; }
   .product-price { font-size: 12px; }
   .product-price del { font-size: 9px; }
